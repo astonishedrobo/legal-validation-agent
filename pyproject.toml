@@ -1,0 +1,65 @@
+[project]
+name = "legal_validation_agent"
+version = "0.1.0"
+description = "Legal case validation agent with council of agents architecture"
+requires-python = ">=3.10,<3.13"
+dependencies = [
+    "langgraph>=0.5.4",
+    "langchain>=0.3.0",
+    "langchain-openai>=0.2.0",
+    "langchain-anthropic>=0.3.0",
+    "langchain_community>=0.3.27",
+    "pydantic>=2.0.0",
+    "rich>=13.9.0",
+    "jupyter>=1.0.0",
+    "ipykernel>=6.20.0",
+    "qdrant-client",
+    "openai",
+    "rank-bm25",
+    "numpy",
+    "chainlit>=2.9.0",
+    "aiosqlite>=0.21.0",
+    "tiktoken>=0.12.0",
+]
+
+[project.optional-dependencies]
+dev = ["mypy>=1.11.1", "ruff>=0.6.1"]
+
+[build-system]
+requires = ["setuptools>=73.0.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["legal_validation_agent"]
+
+[tool.setuptools.package-dir]
+"legal_validation_agent" = "src/"
+
+[tool.setuptools.package-data]
+"*" = ["py.typed"]
+
+[tool.ruff]
+lint.select = [
+    "E",    # pycodestyle
+    "F",    # pyflakes
+    "I",    # isort
+    "D",    # pydocstyle
+    "D401", # First line should be in imperative mood
+    "T201",
+    "UP",
+]
+lint.ignore = [
+    "UP006",
+    "UP007",
+    "UP035",
+    "D417",
+    "E501",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["D", "UP"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+

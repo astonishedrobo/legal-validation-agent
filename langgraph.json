@@ -1,0 +1,15 @@
+{
+    "dockerfile_lines": [],
+    "graphs": {
+      "legal_supervisor": "./src/legal_supervisor.py:legal_supervisor_subgraph",
+      "meta_supervisor": "./src/meta_supervisor.py:meta_supervisor_subgraph",
+      "full_agent": "./src/agent.py:agent_graph"
+    },
+    "python_version": "3.11",
+    "env": ".env",
+    "dependencies": [
+      "."
+    ]
+  }
+
+
