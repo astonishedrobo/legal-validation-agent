@@ -119,7 +119,7 @@ async def clarify_with_user(
     
     prompt = CLARIFICATION_PROMPT.format(user_message=message_text)
     
-    response = await clarification_model.ainvoke([HumanMessage(content=prompt)])
+    response = await clarification_model.ainvoke([HumanMessage(content=prompt)], config=config)
     
     if response.need_clarification:
         # Need more info - return to user
@@ -194,7 +194,7 @@ async def extract_case_facts(
     # Build extraction prompt
     prompt = CASE_EXTRACTION_PROMPT.format(raw_case_summary=raw_summary)
     
-    response = await extraction_model.ainvoke([HumanMessage(content=prompt)])
+    response = await extraction_model.ainvoke([HumanMessage(content=prompt)], config=config)
     
     # Initialize RAG system
     initialize_rag(configurable.legal_rag_config)
@@ -320,7 +320,7 @@ Dissenting Opinion:
         opinions_summary=opinions_summary
     )
     
-    response = await report_model.ainvoke([HumanMessage(content=prompt)])
+    response = await report_model.ainvoke([HumanMessage(content=prompt)], config=config)
     
     return {
         "final_report": response.content,

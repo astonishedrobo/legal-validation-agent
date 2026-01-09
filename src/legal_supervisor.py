@@ -153,8 +153,8 @@ async def legal_analyst(
         SystemMessage(content=system_prompt)
     ] + state.get("legal_analyst_messages", [])
     
-    # Generate response
-    response = await analyst_model.ainvoke(messages)
+    # Generate response (pass config for LangSmith tracing)
+    response = await analyst_model.ainvoke(messages, config=config)
     
     return Command(
         goto="legal_analyst_tools",
@@ -300,8 +300,8 @@ say so. Don't force a verdict you're not confident about."""
     
     full_messages = filtered_messages + [HumanMessage(content=extraction_prompt)]
     
-    # Extract structured opinion (LLM output format)
-    llm_opinion = await structured_model.ainvoke(full_messages)
+    # Extract structured opinion (LLM output format) - pass config for tracing
+    llm_opinion = await structured_model.ainvoke(full_messages, config=config)
     
     # Collect tool traces from message history
     tool_traces = []

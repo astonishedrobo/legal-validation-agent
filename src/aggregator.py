@@ -215,7 +215,7 @@ async def run_debate_round(
         try:
             response = await debate_model.ainvoke([
                 HumanMessage(content=debate_prompt)
-            ])
+            ], config=config)
             
             # Record debate message
             response.from_supervisor = opinion.supervisor_id
@@ -398,7 +398,7 @@ async def aggregate_after_debate(
     )
     
     # Get synthesis
-    response = await agg_model.ainvoke([HumanMessage(content=prompt)])
+    response = await agg_model.ainvoke([HumanMessage(content=prompt)], config=config)
     
     # Build final decision (using vote counts as base, LLM for reasoning)
     if verdict != "uncertain":

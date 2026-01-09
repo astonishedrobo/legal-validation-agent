@@ -22,6 +22,7 @@ from src.aggregator import (
 )
 
 from langchain_core.runnables import RunnableConfig
+from langchain_core.runnables.config import set_config_context
 from langgraph.types import Command
 from langgraph.graph import StateGraph, END
 from langchain_core.messages import HumanMessage
@@ -54,13 +55,9 @@ async def spawn_supervisors(
     num_supervisors = state.get("num_supervisors", configurable.num_supervisors)
     case_facts = state.get("case_facts", "")
     
-    # Create supervisor tasks
-    supervisor_coros = []
-    
-    for i in range(num_supervisors):
-        supervisor_id = f"supervisor_{i + 1}"
-        
-        # Each supervisor gets the same initial state
+    # Create supervisor tasks with proper config context for LangSmith tracing
+    async def run_supervisor(supervisor_id: str, case_facts: str, config: RunnableConfig):
+        """Run a single supervisor with config context for proper tracing."""
         initial_state = {
             "supervisor_id": supervisor_id,
             "case_facts": case_facts,
@@ -70,11 +67,15 @@ async def spawn_supervisors(
             "tool_call_iterations": 0,
             "legal_opinion": None
         }
-        
-        # Spawn supervisor with same config
-        supervisor_coros.append(
-            legal_supervisor_subgraph.ainvoke(initial_state, config=config)
-        )
+        # Use set_config_context to propagate tracing context in async gather
+        with set_config_context(config):
+            return await legal_supervisor_subgraph.ainvoke(initial_state, config=config)
+    
+    # Create supervisor coroutines
+    supervisor_coros = [
+        run_supervisor(f"supervisor_{i + 1}", case_facts, config)
+        for i in range(num_supervisors)
+    ]
     
     # Run all supervisors in parallel
     supervisor_results = await asyncio.gather(*supervisor_coros)
