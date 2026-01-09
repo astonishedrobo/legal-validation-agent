@@ -12,19 +12,53 @@ from src.states import (
     LegalOpinionLLMOutput,
     ToolTrace
 )
-from src.prompts import LEGAL_ANALYST_PROMPT
+from src.prompts import LEGAL_ANALYST_PROMPT, LEGAL_ANALYST_FULL_CONTEXT_PROMPT
 from src.configs import LegalAnalysisConfig
-from src.tools import get_legal_tools, get_tools_map, invoke_tool
+from src.tools import get_legal_tools, get_tools_map, invoke_tool, get_think_tool_only
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.types import Command
 from langgraph.graph import StateGraph, END
 from langchain.chat_models import init_chat_model
 from langchain_core.messages import SystemMessage, HumanMessage
+from pathlib import Path
 
 from typing import Literal, Optional
 import asyncio
 import os
+
+
+# =============================================================================
+# LEGAL TEXT LOADER (for full_context mode)
+# =============================================================================
+
+_legal_text_cache: dict[str, str] = {}
+
+def load_legal_text(path: str) -> str:
+    """
+    Load legal text from file, with caching.
+    
+    Args:
+        path: Path to legal text file (relative to project root or absolute)
+        
+    Returns:
+        Contents of legal text file
+    """
+    if path in _legal_text_cache:
+        return _legal_text_cache[path]
+    
+    # Try relative path first (from src directory)
+    file_path = Path(__file__).parent.parent / path
+    if not file_path.exists():
+        # Try absolute path
+        file_path = Path(path)
+    
+    if not file_path.exists():
+        raise FileNotFoundError(f"Legal text file not found: {path}")
+    
+    text = file_path.read_text(encoding="utf-8")
+    _legal_text_cache[path] = text
+    return text
 
 
 # Initialize configurable model
@@ -66,11 +100,23 @@ async def legal_analyst(
     2. Reasons about the case using IRAC methodology
     3. Decides whether to search for more legal information or conclude
     4. Returns tool calls or final opinion
+    
+    Supports two modes:
+    - 'rag': Uses search_legal_database tool to find relevant law (default)
+    - 'full_context': Full legal text is embedded in the prompt (no RAG)
     """
     configurable = LegalAnalysisConfig.from_runnable_config(config)
     
-    # Get legal tools
-    tools = get_legal_tools()
+    # Determine context mode
+    context_mode = configurable.legal_context_mode
+    
+    # Get appropriate tools based on mode
+    if context_mode == "full_context":
+        # In full_context mode, only provide think_tool (no RAG search needed)
+        tools = get_think_tool_only()
+    else:
+        # In RAG mode, provide all legal tools including search
+        tools = get_legal_tools()
     
     # Configure model
     analyst_model_config = {
@@ -87,10 +133,21 @@ async def legal_analyst(
         .with_config(analyst_model_config)
     )
     
-    # Build messages
-    system_prompt = LEGAL_ANALYST_PROMPT.format(
-        case_facts=state.get("case_facts", "No case facts provided.")
-    )
+    # Build messages based on context mode
+    case_facts = state.get("case_facts", "No case facts provided.")
+    
+    if context_mode == "full_context":
+        # Load full legal text and embed in prompt
+        legal_text = load_legal_text(configurable.legal_text_path)
+        system_prompt = LEGAL_ANALYST_FULL_CONTEXT_PROMPT.format(
+            case_facts=case_facts,
+            legal_text=legal_text
+        )
+    else:
+        # RAG mode - use standard prompt
+        system_prompt = LEGAL_ANALYST_PROMPT.format(
+            case_facts=case_facts
+        )
     
     messages = [
         SystemMessage(content=system_prompt)

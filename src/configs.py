@@ -139,8 +139,18 @@ class LegalAnalysisConfig(BaseModel):
     )
     
     # =========================================================================
-    # RAG CONFIGURATION
+    # LEGAL CONTEXT CONFIGURATION
     # =========================================================================
+    
+    legal_context_mode: Literal["rag", "full_context"] = Field(
+        default="rag",
+        description="How to provide legal context: 'rag' (search database) or 'full_context' (append full legal text)"
+    )
+    
+    legal_text_path: str = Field(
+        default="docs/legal.txt",
+        description="Path to legal text file (used when legal_context_mode='full_context')"
+    )
     
     legal_rag_config: dict = Field(
         default_factory=lambda: {
@@ -152,7 +162,7 @@ class LegalAnalysisConfig(BaseModel):
             "qdrant_host": "localhost",
             "qdrant_port": 6333
         },
-        description="Configuration for legal RAG system"
+        description="Configuration for legal RAG system (used when legal_context_mode='rag')"
     )
     
     # =========================================================================

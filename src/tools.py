@@ -194,13 +194,33 @@ async def think_tool(reflection: str) -> str:
 
 def get_legal_tools() -> list:
     """
-    Get all tools available to legal supervisors.
+    Get all tools available to legal supervisors (RAG mode).
+    
+    Includes:
+    - search_legal_database: Search for provisions and precedents
+    - think_tool: Strategic reflection
     
     Returns:
         List of tool functions
     """
     return [
         search_legal_database,
+        think_tool
+    ]
+
+
+def get_think_tool_only() -> list:
+    """
+    Get only the think tool (for full_context mode).
+    
+    In full_context mode, the full legal text is embedded in the prompt,
+    so RAG search is not needed. Only the think_tool is provided for
+    the agent to organize its reasoning.
+    
+    Returns:
+        List containing only think_tool
+    """
+    return [
         think_tool
     ]
 
