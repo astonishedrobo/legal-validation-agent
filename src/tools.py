@@ -240,7 +240,12 @@ def get_tools_map() -> dict:
 # TOOL INVOCATION HELPER
 # =============================================================================
 
-async def invoke_tool(tool_call: dict, tools_map: dict, message_prefix: str = "") -> dict:
+async def invoke_tool(
+    tool_call: dict, 
+    tools_map: dict, 
+    message_prefix: str = "",
+    config: Optional[dict] = None
+) -> dict:
     """
     Invoke a tool from a tool call dict.
     
@@ -248,11 +253,13 @@ async def invoke_tool(tool_call: dict, tools_map: dict, message_prefix: str = ""
         tool_call: Dict with 'name', 'args', and 'id' keys
         tools_map: Mapping of tool names to tool functions
         message_prefix: Optional prefix for the response
+        config: Optional RunnableConfig for LangSmith tracing
         
     Returns:
         ToolMessage dict with the result
     """
     from langchain_core.messages import ToolMessage
+    from langchain_core.runnables.config import set_config_context
     
     tool_fn = tools_map.get(tool_call["name"])
     if not tool_fn:
@@ -262,7 +269,12 @@ async def invoke_tool(tool_call: dict, tools_map: dict, message_prefix: str = ""
         )
     
     try:
-        response = await tool_fn.ainvoke(tool_call["args"])
+        # Use set_config_context for proper LangSmith tracing in async contexts
+        if config is not None:
+            with set_config_context(config):
+                response = await tool_fn.ainvoke(tool_call["args"], config=config)
+        else:
+            response = await tool_fn.ainvoke(tool_call["args"])
         
         # Format response based on type
         if isinstance(response, dict):

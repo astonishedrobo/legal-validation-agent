@@ -202,10 +202,10 @@ async def legal_analyst_tools(
     if not has_tools or exceeds_limit:
         return Command(goto="extract_opinion")
     
-    # Execute tools
+    # Execute tools - pass config for proper LangSmith tracing
     tools_map = get_tools_map()
     
-    coros = [invoke_tool(tc, tools_map) for tc in tool_calls]
+    coros = [invoke_tool(tc, tools_map, config=config) for tc in tool_calls]
     tool_responses = await asyncio.gather(*coros)
     
     return Command(
