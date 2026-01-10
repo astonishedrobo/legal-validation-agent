@@ -10,6 +10,7 @@ This module implements the meta-supervisor that:
 from src.states import (
     MetaSupervisorState,
     LegalOpinion,
+    CaseFilingGuidance,
     DebateMessage,
     FinalDecision
 )
@@ -18,7 +19,8 @@ from src.legal_supervisor import legal_supervisor_subgraph
 from src.aggregator import (
     aggregate_opinions,
     run_debate_round,
-    check_consensus
+    check_consensus,
+    check_case_filing_consensus
 )
 
 from langchain_core.runnables import RunnableConfig
@@ -148,28 +150,44 @@ async def check_consensus_node(
     skip debate and go directly to aggregation.
     
     Otherwise, trigger debate if configured to do so.
+    
+    Handles both decision prediction mode (LegalOpinion) and
+    case filing guidance mode (CaseFilingGuidance).
     """
     configurable = LegalAnalysisConfig.from_runnable_config(config)
     
     opinions = state.get("individual_opinions", [])
     
-    # Check for consensus
-    has_strong_consensus = check_consensus(
-        opinions,
-        threshold=configurable.strong_consensus_threshold
-    )
-    
-    # Decide next step based on strategy and consensus
-    if has_strong_consensus:
-        # Skip debate if strong consensus
+    if not opinions:
         return Command(goto="aggregate")
     
-    if configurable.aggregation_strategy == "debate" and configurable.debate_if_split:
-        # No strong consensus and debate is configured - go to debate
-        return Command(goto="debate")
+    # Detect mode based on opinion type
+    first_opinion = opinions[0]
+    is_case_filing_mode = isinstance(first_opinion, CaseFilingGuidance)
+    
+    # Check for consensus based on mode
+    if is_case_filing_mode:
+        # Case Filing Guidance Mode - skip debate, go straight to aggregation
+        # (debate is less meaningful for case filing analysis)
+        return Command(goto="aggregate")
     else:
-        # Simple majority or weighted - skip debate
-        return Command(goto="aggregate")
+        # Decision Prediction Mode
+        has_strong_consensus = check_consensus(
+            opinions,
+            threshold=configurable.strong_consensus_threshold
+        )
+        
+        # Decide next step based on strategy and consensus
+        if has_strong_consensus:
+            # Skip debate if strong consensus
+            return Command(goto="aggregate")
+        
+        if configurable.aggregation_strategy == "debate" and configurable.debate_if_split:
+            # No strong consensus and debate is configured - go to debate
+            return Command(goto="debate")
+        else:
+            # Simple majority or weighted - skip debate
+            return Command(goto="aggregate")
 
 
 # =============================================================================

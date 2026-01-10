@@ -20,6 +20,15 @@ class LegalAnalysisConfig(BaseModel):
     """
     
     # =========================================================================
+    # ANALYSIS MODE
+    # =========================================================================
+    
+    analysis_mode: Literal["decision_prediction", "case_filing_guidance"] = Field(
+        default="decision_prediction",
+        description="Mode of analysis: 'decision_prediction' (predict case outcome) or 'case_filing_guidance' (identify gaps and recommend improvements)"
+    )
+    
+    # =========================================================================
     # COUNCIL SETUP
     # =========================================================================
     
@@ -208,19 +217,23 @@ class LegalAnalysisConfig(BaseModel):
 
 # Preset configurations for common use cases
 PRESETS = {
+    # Decision Prediction Mode Presets
     "quick": {
+        "analysis_mode": "decision_prediction",
         "num_supervisors": 1,
         "analysis_depth": "quick",
         "aggregation_strategy": "simple_majority",
         "allow_clarification": False
     },
     "standard": {
+        "analysis_mode": "decision_prediction",
         "num_supervisors": 3,
         "analysis_depth": "standard",
         "aggregation_strategy": "debate",
         "allow_clarification": True
     },
     "thorough": {
+        "analysis_mode": "decision_prediction",
         "num_supervisors": 3,
         "analysis_depth": "thorough",
         "aggregation_strategy": "debate",
@@ -228,11 +241,39 @@ PRESETS = {
         "max_debate_rounds": 2
     },
     "exhaustive": {
+        "analysis_mode": "decision_prediction",
         "num_supervisors": 5,
         "analysis_depth": "thorough",
         "aggregation_strategy": "debate",
         "allow_clarification": True,
         "max_debate_rounds": 3
+    },
+    
+    # Case Filing Guidance Mode Presets
+    "case_filing_quick": {
+        "analysis_mode": "case_filing_guidance",
+        "num_supervisors": 1,
+        "analysis_depth": "quick",
+        "aggregation_strategy": "simple_majority",
+        "allow_clarification": False,
+        "legal_context_mode": "full_context"
+    },
+    "case_filing_standard": {
+        "analysis_mode": "case_filing_guidance",
+        "num_supervisors": 3,
+        "analysis_depth": "standard",
+        "aggregation_strategy": "debate",
+        "allow_clarification": False,
+        "legal_context_mode": "full_context"
+    },
+    "case_filing_thorough": {
+        "analysis_mode": "case_filing_guidance",
+        "num_supervisors": 3,
+        "analysis_depth": "thorough",
+        "aggregation_strategy": "debate",
+        "allow_clarification": False,
+        "legal_context_mode": "full_context",
+        "max_debate_rounds": 2
     }
 }
 

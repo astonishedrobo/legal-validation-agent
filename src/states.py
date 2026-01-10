@@ -5,7 +5,7 @@ This module defines all state classes and output schemas used by the
 legal case validation system.
 """
 
-from typing import List, Optional, Literal
+from typing import List, Optional, Literal, Union
 from typing_extensions import Annotated, TypedDict
 import operator
 from pydantic import BaseModel, Field, field_validator
@@ -222,6 +222,286 @@ class VoteDistribution(BaseModel):
     unclear: int = Field(default=0, description="Number of unclear votes")
 
 
+# =============================================================================
+# CASE FILING GUIDANCE MODE - Enhanced Output Schemas
+# =============================================================================
+
+class SectionCitation(BaseModel):
+    """
+    A citation to a specific section of the Food Safety and Standards Act.
+    """
+    section_number: str = Field(
+        description="Section number (e.g., 'Section 51', 'Section 59', 'Regulation 2.1.1')"
+    )
+    section_title: str = Field(
+        default="",
+        description="Title or brief description of the section"
+    )
+    relevance: Literal["primary", "secondary", "supporting"] = Field(
+        description="How relevant this section is to the case"
+    )
+    applicability_reason: str = Field(
+        description="Why this section applies to the facts of this case"
+    )
+    confidence: float = Field(
+        ge=0.0, le=1.0,
+        description="Confidence that this section applies (0.0 to 1.0)"
+    )
+
+
+class CaseGap(BaseModel):
+    """
+    An identified gap or deficiency in a case filing.
+    """
+    gap_type: Literal["evidence", "procedural", "documentation", "factual", "legal"] = Field(
+        description="Type of gap identified"
+    )
+    description: str = Field(
+        description="Description of what is missing or incomplete"
+    )
+    severity: Literal["critical", "major", "minor"] = Field(
+        description="How serious this gap is for the case"
+    )
+    recommendation: str = Field(
+        description="What action should be taken to address this gap"
+    )
+    legal_basis: str = Field(
+        default="",
+        description="Legal requirement or standard that mandates this"
+    )
+
+
+class CaseFilingGuidanceLLMOutput(BaseModel):
+    """
+    LLM-compatible output for case filing guidance mode.
+    
+    This schema is used for structured output from OpenAI.
+    Does NOT include tool_traces (added manually after).
+    """
+    supervisor_id: str = Field(
+        description="Unique identifier for this supervisor"
+    )
+    
+    # Case Strength Assessment
+    case_strength: Literal["strong", "moderate", "weak", "insufficient"] = Field(
+        description="Overall strength of the case as filed"
+    )
+    strength_confidence: float = Field(
+        ge=0.0, le=1.0,
+        description="Confidence in the strength assessment"
+    )
+    strength_reasoning: str = Field(
+        description="Reasoning behind the strength assessment"
+    )
+    
+    # Applicable Sections
+    applicable_sections: List[SectionCitation] = Field(
+        default_factory=list,
+        description="Sections of FSS Act that apply to this case"
+    )
+    
+    # Case Gaps
+    identified_gaps: List[CaseGap] = Field(
+        default_factory=list,
+        description="Gaps and deficiencies identified in the case filing"
+    )
+    
+    # Evidence Assessment
+    evidence_present: List[str] = Field(
+        default_factory=list,
+        description="Evidence that IS present in the case"
+    )
+    evidence_missing: List[str] = Field(
+        default_factory=list,
+        description="Evidence that SHOULD be present but is missing"
+    )
+    
+    # Procedural Compliance
+    procedures_followed: List[str] = Field(
+        default_factory=list,
+        description="Proper procedures that were followed"
+    )
+    procedural_violations: List[str] = Field(
+        default_factory=list,
+        description="Procedural requirements that were violated"
+    )
+    
+    # Recommendations
+    priority_actions: List[str] = Field(
+        default_factory=list,
+        description="Most urgent actions to strengthen the case (ordered by priority)"
+    )
+    additional_recommendations: List[str] = Field(
+        default_factory=list,
+        description="Other recommendations for case improvement"
+    )
+    
+    # Vulnerabilities
+    defense_vulnerabilities: List[str] = Field(
+        default_factory=list,
+        description="Points that defense counsel might exploit"
+    )
+    
+    # Summary
+    executive_summary: str = Field(
+        description="Brief executive summary of the case filing analysis"
+    )
+
+
+class CaseFilingGuidance(BaseModel):
+    """
+    Full case filing guidance including tool traces.
+    """
+    supervisor_id: str = Field(
+        description="Unique identifier for this supervisor"
+    )
+    
+    # Case Strength Assessment
+    case_strength: Literal["strong", "moderate", "weak", "insufficient"] = Field(
+        description="Overall strength of the case as filed"
+    )
+    strength_confidence: float = Field(
+        ge=0.0, le=1.0,
+        description="Confidence in the strength assessment"
+    )
+    strength_reasoning: str = Field(
+        description="Reasoning behind the strength assessment"
+    )
+    
+    # Applicable Sections
+    applicable_sections: List[SectionCitation] = Field(
+        default_factory=list,
+        description="Sections of FSS Act that apply to this case"
+    )
+    
+    # Case Gaps
+    identified_gaps: List[CaseGap] = Field(
+        default_factory=list,
+        description="Gaps and deficiencies identified in the case filing"
+    )
+    
+    # Evidence Assessment
+    evidence_present: List[str] = Field(
+        default_factory=list,
+        description="Evidence that IS present in the case"
+    )
+    evidence_missing: List[str] = Field(
+        default_factory=list,
+        description="Evidence that SHOULD be present but is missing"
+    )
+    
+    # Procedural Compliance
+    procedures_followed: List[str] = Field(
+        default_factory=list,
+        description="Proper procedures that were followed"
+    )
+    procedural_violations: List[str] = Field(
+        default_factory=list,
+        description="Procedural requirements that were violated"
+    )
+    
+    # Recommendations
+    priority_actions: List[str] = Field(
+        default_factory=list,
+        description="Most urgent actions to strengthen the case (ordered by priority)"
+    )
+    additional_recommendations: List[str] = Field(
+        default_factory=list,
+        description="Other recommendations for case improvement"
+    )
+    
+    # Vulnerabilities
+    defense_vulnerabilities: List[str] = Field(
+        default_factory=list,
+        description="Points that defense counsel might exploit"
+    )
+    
+    # Summary
+    executive_summary: str = Field(
+        description="Brief executive summary of the case filing analysis"
+    )
+    
+    # Tool traces (not sent to LLM)
+    tool_traces: List[ToolTrace] = Field(
+        default_factory=list,
+        description="Record of all RAG searches performed"
+    )
+    
+    @classmethod
+    def from_llm_output(cls, llm_output: CaseFilingGuidanceLLMOutput, tool_traces: List[ToolTrace] = None) -> "CaseFilingGuidance":
+        """Create CaseFilingGuidance from LLM output, adding tool traces."""
+        return cls(
+            supervisor_id=llm_output.supervisor_id,
+            case_strength=llm_output.case_strength,
+            strength_confidence=llm_output.strength_confidence,
+            strength_reasoning=llm_output.strength_reasoning,
+            applicable_sections=llm_output.applicable_sections,
+            identified_gaps=llm_output.identified_gaps,
+            evidence_present=llm_output.evidence_present,
+            evidence_missing=llm_output.evidence_missing,
+            procedures_followed=llm_output.procedures_followed,
+            procedural_violations=llm_output.procedural_violations,
+            priority_actions=llm_output.priority_actions,
+            additional_recommendations=llm_output.additional_recommendations,
+            defense_vulnerabilities=llm_output.defense_vulnerabilities,
+            executive_summary=llm_output.executive_summary,
+            tool_traces=tool_traces or []
+        )
+
+
+class CaseFilingFinalDecision(BaseModel):
+    """
+    Aggregated case filing guidance from the council of agents.
+    """
+    # Consensus Assessment
+    consensus_strength_rating: Literal["strong", "moderate", "weak", "insufficient"] = Field(
+        description="Aggregated case strength rating"
+    )
+    confidence: float = Field(
+        ge=0.0, le=1.0,
+        description="Confidence in the aggregated assessment"
+    )
+    
+    # Aggregated Sections (union of all cited sections, ranked by frequency)
+    all_applicable_sections: List[SectionCitation] = Field(
+        default_factory=list,
+        description="All sections cited by supervisors, ranked by consensus"
+    )
+    
+    # Aggregated Gaps (union of all identified gaps, ranked by severity and frequency)
+    all_identified_gaps: List[CaseGap] = Field(
+        default_factory=list,
+        description="All gaps identified, ranked by severity"
+    )
+    
+    # Consensus Recommendations
+    consensus_priority_actions: List[str] = Field(
+        default_factory=list,
+        description="Priority actions agreed upon by majority"
+    )
+    
+    # Individual Analyses
+    all_analyses: List[CaseFilingGuidance] = Field(
+        default_factory=list,
+        description="All individual supervisor analyses"
+    )
+    
+    # Synthesis
+    synthesized_summary: str = Field(
+        description="Synthesized executive summary from all supervisors"
+    )
+    
+    # Metadata
+    debate_occurred: bool = Field(
+        default=False,
+        description="Whether debate occurred"
+    )
+    aggregation_method: str = Field(
+        default="consensus",
+        description="Method used for aggregation"
+    )
+
+
 class NoConsensusReport(BaseModel):
     """
     Detailed report when agents cannot reach consensus.
@@ -295,6 +575,17 @@ class LegalSearchInput(BaseModel):
 
 
 # =============================================================================
+# TYPE ALIASES FOR DUAL-MODE SUPPORT
+# =============================================================================
+
+# Either LegalOpinion (decision prediction) or CaseFilingGuidance (case filing mode)
+SupervisorOutput = Union[LegalOpinion, CaseFilingGuidance]
+
+# Either FinalDecision (decision prediction) or CaseFilingFinalDecision (case filing mode)
+FinalOutput = Union[FinalDecision, CaseFilingFinalDecision]
+
+
+# =============================================================================
 # STATE CLASSES (TypedDict for LangGraph states)
 # =============================================================================
 
@@ -303,18 +594,18 @@ class LegalSupervisorState(TypedDict):
     State for an individual legal supervisor.
     
     Each supervisor maintains its own message history and produces
-    an independent legal opinion.
+    an independent legal opinion (LegalOpinion or CaseFilingGuidance).
     """
     supervisor_id: str
     case_facts: str
     legal_analyst_messages: Annotated[List[AnyMessage], operator.add]
     tool_call_iterations: int
-    legal_opinion: Optional[LegalOpinion]
+    legal_opinion: Optional[SupervisorOutput]  # Can be LegalOpinion or CaseFilingGuidance
 
 
 class LegalSupervisorOutput(BaseModel):
     """Output schema for legal supervisor subgraph."""
-    legal_opinion: LegalOpinion
+    legal_opinion: SupervisorOutput  # Can be LegalOpinion or CaseFilingGuidance
 
 
 class MetaSupervisorState(TypedDict):
@@ -326,10 +617,10 @@ class MetaSupervisorState(TypedDict):
     """
     case_facts: str
     num_supervisors: int
-    individual_opinions: Annotated[List[LegalOpinion], override_reducer]
+    individual_opinions: Annotated[List[SupervisorOutput], override_reducer]
     debate_transcript: Annotated[List[DebateMessage], override_reducer]
     debate_round: int
-    final_decision: Optional[FinalDecision]
+    final_decision: Optional[FinalOutput]
 
 
 class AgentState(MessagesState):
@@ -349,10 +640,10 @@ class AgentState(MessagesState):
     num_supervisors: int
     aggregation_strategy: str
     
-    # Results from council
-    individual_opinions: Annotated[List[LegalOpinion], override_reducer]
+    # Results from council (supports both modes)
+    individual_opinions: Annotated[List[SupervisorOutput], override_reducer]
     debate_transcript: Annotated[List[DebateMessage], override_reducer]
-    final_decision: Optional[FinalDecision]
+    final_decision: Optional[FinalOutput]
     
     # Final output
     final_report: str

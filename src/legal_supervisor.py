@@ -10,9 +10,16 @@ from src.states import (
     LegalSupervisorOutput,
     LegalOpinion,
     LegalOpinionLLMOutput,
+    CaseFilingGuidance,
+    CaseFilingGuidanceLLMOutput,
     ToolTrace
 )
-from src.prompts import LEGAL_ANALYST_PROMPT, LEGAL_ANALYST_FULL_CONTEXT_PROMPT
+from src.prompts import (
+    LEGAL_ANALYST_PROMPT, 
+    LEGAL_ANALYST_FULL_CONTEXT_PROMPT,
+    CASE_FILING_GUIDANCE_PROMPT,
+    CASE_FILING_GUIDANCE_FULL_CONTEXT_PROMPT
+)
 from src.configs import LegalAnalysisConfig
 from src.tools import get_legal_tools, get_tools_map, invoke_tool, get_think_tool_only
 
@@ -133,21 +140,34 @@ async def legal_analyst(
         .with_config(analyst_model_config)
     )
     
-    # Build messages based on context mode
+    # Build messages based on context mode AND analysis mode
     case_facts = state.get("case_facts", "No case facts provided.")
+    analysis_mode = configurable.analysis_mode
     
-    if context_mode == "full_context":
-        # Load full legal text and embed in prompt
-        legal_text = load_legal_text(configurable.legal_text_path)
-        system_prompt = LEGAL_ANALYST_FULL_CONTEXT_PROMPT.format(
-            case_facts=case_facts,
-            legal_text=legal_text
-        )
+    if analysis_mode == "case_filing_guidance":
+        # Case Filing Guidance Mode
+        if context_mode == "full_context":
+            legal_text = load_legal_text(configurable.legal_text_path)
+            system_prompt = CASE_FILING_GUIDANCE_FULL_CONTEXT_PROMPT.format(
+                case_facts=case_facts,
+                legal_text=legal_text
+            )
+        else:
+            system_prompt = CASE_FILING_GUIDANCE_PROMPT.format(
+                case_facts=case_facts
+            )
     else:
-        # RAG mode - use standard prompt
-        system_prompt = LEGAL_ANALYST_PROMPT.format(
-            case_facts=case_facts
-        )
+        # Decision Prediction Mode (default)
+        if context_mode == "full_context":
+            legal_text = load_legal_text(configurable.legal_text_path)
+            system_prompt = LEGAL_ANALYST_FULL_CONTEXT_PROMPT.format(
+                case_facts=case_facts,
+                legal_text=legal_text
+            )
+        else:
+            system_prompt = LEGAL_ANALYST_PROMPT.format(
+                case_facts=case_facts
+            )
     
     messages = [
         SystemMessage(content=system_prompt)
@@ -229,10 +249,11 @@ async def extract_opinion(
     
     This node:
     1. Takes the full conversation history
-    2. Extracts a structured LegalOpinion from the analyst's reasoning
+    2. Extracts a structured LegalOpinion or CaseFilingGuidance based on mode
     3. Records tool traces for transparency
     """
     configurable = LegalAnalysisConfig.from_runnable_config(config)
+    analysis_mode = configurable.analysis_mode
     
     # Configure model for structured output
     analyst_model_config = {
@@ -243,15 +264,7 @@ async def extract_opinion(
         ),
     }
     
-    # Use LegalOpinionLLMOutput for OpenAI structured output compatibility
-    structured_model = (
-        configurable_model
-        .with_structured_output(LegalOpinionLLMOutput)
-        .with_retry(stop_after_attempt=configurable.max_structured_output_retries)
-        .with_config(analyst_model_config)
-    )
-    
-    # Build extraction prompt
+    # Build extraction prompt based on mode
     messages = state.get("legal_analyst_messages", [])
     supervisor_id = state.get("supervisor_id", "supervisor_unknown")
     
@@ -283,7 +296,70 @@ async def extract_opinion(
         else:
             filtered_messages.append(msg)
     
-    extraction_prompt = f"""Based on your complete analysis, provide your final legal opinion.
+    # Collect tool traces from message history (used by both modes)
+    tool_traces = []
+    for msg in messages:
+        if hasattr(msg, "tool_calls"):
+            for tc in msg.tool_calls:
+                args = tc.get("args", {})
+                tool_traces.append(ToolTrace(
+                    tool=tc.get("name", "unknown"),
+                    query=args.get("query", ""),
+                    doc_type=args.get("doc_type", "all")
+                ))
+    
+    if analysis_mode == "case_filing_guidance":
+        # Case Filing Guidance Mode
+        structured_model = (
+            configurable_model
+            .with_structured_output(CaseFilingGuidanceLLMOutput)
+            .with_retry(stop_after_attempt=configurable.max_structured_output_retries)
+            .with_config(analyst_model_config)
+        )
+        
+        extraction_prompt = f"""Based on your complete analysis, provide your final case filing guidance.
+
+Summarize your findings into the structured format with:
+- supervisor_id: "{supervisor_id}"
+- case_strength: "strong", "moderate", "weak", or "insufficient"
+- strength_confidence: 0.0 to 1.0
+- strength_reasoning: Why you gave this rating
+- applicable_sections: List of relevant FSS Act sections with reasons
+- identified_gaps: List of gaps (type, description, severity, recommendation)
+- evidence_present: What evidence exists in the case
+- evidence_missing: What evidence is needed but missing
+- procedures_followed: Proper procedures that were followed
+- procedural_violations: Procedures that were violated
+- priority_actions: Most urgent recommendations (ordered by priority)
+- additional_recommendations: Other suggestions
+- defense_vulnerabilities: Points defense will exploit
+- executive_summary: Brief 2-3 sentence summary
+
+Be thorough and actionable. This guidance will help food safety officers strengthen their case filing."""
+        
+        full_messages = filtered_messages + [HumanMessage(content=extraction_prompt)]
+        
+        # Extract structured guidance - pass config for tracing
+        llm_guidance = await structured_model.ainvoke(full_messages, config=config)
+        
+        # Convert LLM output to full CaseFilingGuidance with traces
+        guidance = CaseFilingGuidance.from_llm_output(llm_guidance, tool_traces)
+        guidance.supervisor_id = supervisor_id
+        
+        return {
+            "legal_opinion": guidance  # Store in same field for compatibility
+        }
+    
+    else:
+        # Decision Prediction Mode (default)
+        structured_model = (
+            configurable_model
+            .with_structured_output(LegalOpinionLLMOutput)
+            .with_retry(stop_after_attempt=configurable.max_structured_output_retries)
+            .with_config(analyst_model_config)
+        )
+        
+        extraction_prompt = f"""Based on your complete analysis, provide your final legal opinion.
 
 Summarize your findings into the structured format with:
 - supervisor_id: "{supervisor_id}"
@@ -297,31 +373,19 @@ Summarize your findings into the structured format with:
 
 Important: Be honest about your confidence level. If the case is genuinely unclear,
 say so. Don't force a verdict you're not confident about."""
-    
-    full_messages = filtered_messages + [HumanMessage(content=extraction_prompt)]
-    
-    # Extract structured opinion (LLM output format) - pass config for tracing
-    llm_opinion = await structured_model.ainvoke(full_messages, config=config)
-    
-    # Collect tool traces from message history
-    tool_traces = []
-    for msg in messages:
-        if hasattr(msg, "tool_calls"):
-            for tc in msg.tool_calls:
-                args = tc.get("args", {})
-                tool_traces.append(ToolTrace(
-                    tool=tc.get("name", "unknown"),
-                    query=args.get("query", ""),
-                    doc_type=args.get("doc_type", "all")
-                ))
-    
-    # Convert LLM output to full LegalOpinion with traces
-    opinion = LegalOpinion.from_llm_output(llm_opinion, tool_traces)
-    opinion.supervisor_id = supervisor_id
-    
-    return {
-        "legal_opinion": opinion
-    }
+        
+        full_messages = filtered_messages + [HumanMessage(content=extraction_prompt)]
+        
+        # Extract structured opinion (LLM output format) - pass config for tracing
+        llm_opinion = await structured_model.ainvoke(full_messages, config=config)
+        
+        # Convert LLM output to full LegalOpinion with traces
+        opinion = LegalOpinion.from_llm_output(llm_opinion, tool_traces)
+        opinion.supervisor_id = supervisor_id
+        
+        return {
+            "legal_opinion": opinion
+        }
 
 
 # =============================================================================

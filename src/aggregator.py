@@ -8,9 +8,19 @@ individual legal opinions into a final decision.
 from src.states import (
     LegalOpinion,
     DebateMessage,
-    FinalDecision
+    FinalDecision,
+    CaseFilingGuidance,
+    CaseFilingFinalDecision,
+    SectionCitation,
+    CaseGap,
+    SupervisorOutput,
+    FinalOutput
 )
-from src.prompts import AGGREGATION_PROMPT, DEBATE_PROMPT
+from src.prompts import (
+    AGGREGATION_PROMPT, 
+    DEBATE_PROMPT,
+    CASE_FILING_AGGREGATION_PROMPT
+)
 from src.configs import LegalAnalysisConfig
 
 from langchain_core.runnables import RunnableConfig
@@ -429,26 +439,249 @@ async def aggregate_after_debate(
 
 
 # =============================================================================
+# CASE FILING GUIDANCE AGGREGATION
+# =============================================================================
+
+def check_case_filing_consensus(
+    analyses: List[CaseFilingGuidance],
+    threshold: float = 0.8
+) -> bool:
+    """
+    Check if case filing analyses have strong consensus on case strength.
+    
+    Args:
+        analyses: List of CaseFilingGuidance objects
+        threshold: Minimum average confidence for strong consensus
+        
+    Returns:
+        True if strong consensus exists
+    """
+    if not analyses:
+        return False
+    
+    # Check if all case strengths agree
+    strengths = [a.case_strength for a in analyses]
+    all_agree = len(set(strengths)) == 1
+    
+    if not all_agree:
+        return False
+    
+    # Check if average confidence is above threshold
+    avg_confidence = sum(a.strength_confidence for a in analyses) / len(analyses)
+    
+    return avg_confidence >= threshold
+
+
+def get_case_strength_distribution(analyses: List[CaseFilingGuidance]) -> dict:
+    """
+    Count votes for each case strength rating.
+    
+    Returns:
+        Dict like {"strong": 2, "moderate": 1, "weak": 0, "insufficient": 0}
+    """
+    strengths = [a.case_strength for a in analyses]
+    counts = Counter(strengths)
+    
+    return {
+        "strong": counts.get("strong", 0),
+        "moderate": counts.get("moderate", 0),
+        "weak": counts.get("weak", 0),
+        "insufficient": counts.get("insufficient", 0)
+    }
+
+
+def aggregate_sections(analyses: List[CaseFilingGuidance]) -> List[SectionCitation]:
+    """
+    Aggregate and rank sections cited across all analyses.
+    
+    Sections cited by more supervisors are ranked higher.
+    """
+    section_counts: dict[str, int] = {}
+    section_map: dict[str, SectionCitation] = {}
+    
+    for analysis in analyses:
+        for section in analysis.applicable_sections:
+            key = section.section_number
+            section_counts[key] = section_counts.get(key, 0) + 1
+            # Keep the most detailed version
+            if key not in section_map or len(section.applicability_reason) > len(section_map[key].applicability_reason):
+                section_map[key] = section
+    
+    # Sort by count (descending), then by relevance
+    relevance_order = {"primary": 0, "secondary": 1, "supporting": 2}
+    sorted_sections = sorted(
+        section_map.values(),
+        key=lambda s: (-section_counts[s.section_number], relevance_order.get(s.relevance, 3))
+    )
+    
+    return sorted_sections
+
+
+def aggregate_gaps(analyses: List[CaseFilingGuidance]) -> List[CaseGap]:
+    """
+    Aggregate and rank gaps identified across all analyses.
+    
+    Gaps are sorted by severity (critical > major > minor) then by frequency.
+    """
+    gap_counts: dict[str, int] = {}
+    gap_map: dict[str, CaseGap] = {}
+    
+    for analysis in analyses:
+        for gap in analysis.identified_gaps:
+            # Use description as key (simplified)
+            key = gap.description[:100]  # First 100 chars as key
+            gap_counts[key] = gap_counts.get(key, 0) + 1
+            # Keep the most detailed version
+            if key not in gap_map or len(gap.recommendation) > len(gap_map[key].recommendation):
+                gap_map[key] = gap
+    
+    # Sort by severity (critical first), then by count
+    severity_order = {"critical": 0, "major": 1, "minor": 2}
+    sorted_gaps = sorted(
+        gap_map.values(),
+        key=lambda g: (severity_order.get(g.severity, 3), -gap_counts[g.description[:100]])
+    )
+    
+    return sorted_gaps
+
+
+def aggregate_priority_actions(analyses: List[CaseFilingGuidance]) -> List[str]:
+    """
+    Aggregate priority actions across all analyses.
+    
+    Actions mentioned by more supervisors are ranked higher.
+    """
+    action_counts: dict[str, int] = {}
+    
+    for analysis in analyses:
+        for i, action in enumerate(analysis.priority_actions):
+            # Normalize action text
+            key = action.strip().lower()
+            # Weight by position (earlier = more important)
+            weight = len(analysis.priority_actions) - i
+            action_counts[key] = action_counts.get(key, 0) + weight
+    
+    # Sort by weighted count
+    sorted_actions = sorted(action_counts.keys(), key=lambda a: -action_counts[a])
+    
+    # Return original case versions (find first occurrence)
+    result = []
+    seen = set()
+    for analysis in analyses:
+        for action in analysis.priority_actions:
+            key = action.strip().lower()
+            if key in sorted_actions and key not in seen:
+                result.append(action)
+                seen.add(key)
+    
+    return result[:10]  # Top 10 actions
+
+
+async def aggregate_case_filing_guidance(
+    analyses: List[CaseFilingGuidance],
+    config: RunnableConfig
+) -> CaseFilingFinalDecision:
+    """
+    Aggregate case filing guidance from multiple supervisors.
+    
+    Args:
+        analyses: List of CaseFilingGuidance from each supervisor
+        config: Runtime configuration
+        
+    Returns:
+        CaseFilingFinalDecision with aggregated guidance
+    """
+    configurable = LegalAnalysisConfig.from_runnable_config(config)
+    
+    if not analyses:
+        return CaseFilingFinalDecision(
+            consensus_strength_rating="insufficient",
+            confidence=0.0,
+            all_applicable_sections=[],
+            all_identified_gaps=[],
+            consensus_priority_actions=[],
+            all_analyses=[],
+            synthesized_summary="No analyses to aggregate.",
+            debate_occurred=False,
+            aggregation_method="consensus"
+        )
+    
+    # Get consensus strength rating
+    strength_dist = get_case_strength_distribution(analyses)
+    total = len(analyses)
+    
+    # Find majority strength rating
+    max_count = max(strength_dist.values())
+    winners = [s for s, c in strength_dist.items() if c == max_count]
+    
+    if len(winners) > 1:
+        # Tie - use more conservative rating
+        severity_order = ["insufficient", "weak", "moderate", "strong"]
+        consensus_rating = min(winners, key=lambda x: severity_order.index(x))
+    else:
+        consensus_rating = winners[0]
+    
+    consensus_confidence = max_count / total if total > 0 else 0.0
+    
+    # Aggregate sections, gaps, and actions
+    all_sections = aggregate_sections(analyses)
+    all_gaps = aggregate_gaps(analyses)
+    priority_actions = aggregate_priority_actions(analyses)
+    
+    # Build synthesized summary
+    summary_parts = []
+    summary_parts.append(f"Case strength: {consensus_rating.upper()} ({consensus_confidence:.0%} consensus)")
+    
+    if all_sections:
+        top_sections = [s.section_number for s in all_sections[:3]]
+        summary_parts.append(f"Key sections: {', '.join(top_sections)}")
+    
+    critical_gaps = [g for g in all_gaps if g.severity == "critical"]
+    if critical_gaps:
+        summary_parts.append(f"Critical gaps: {len(critical_gaps)} identified")
+    
+    if priority_actions:
+        summary_parts.append(f"Top priority: {priority_actions[0]}")
+    
+    synthesized_summary = ". ".join(summary_parts) + "."
+    
+    return CaseFilingFinalDecision(
+        consensus_strength_rating=consensus_rating,
+        confidence=consensus_confidence,
+        all_applicable_sections=all_sections,
+        all_identified_gaps=all_gaps,
+        consensus_priority_actions=priority_actions,
+        all_analyses=analyses,
+        synthesized_summary=synthesized_summary,
+        debate_occurred=False,  # No debate in case filing mode for now
+        aggregation_method="consensus"
+    )
+
+
+# =============================================================================
 # MAIN AGGREGATION FUNCTION
 # =============================================================================
 
 async def aggregate_opinions(
-    opinions: List[LegalOpinion],
+    opinions: List[SupervisorOutput],
     strategy: Literal["simple_majority", "weighted_confidence", "debate"],
     debate_transcript: List[DebateMessage],
     config: RunnableConfig
-) -> FinalDecision:
+) -> FinalOutput:
     """
     Aggregate opinions using the specified strategy.
     
+    Supports both decision prediction mode (LegalOpinion -> FinalDecision)
+    and case filing guidance mode (CaseFilingGuidance -> CaseFilingFinalDecision).
+    
     Args:
-        opinions: List of individual opinions
+        opinions: List of individual opinions (LegalOpinion or CaseFilingGuidance)
         strategy: Aggregation strategy to use
         debate_transcript: Any debate messages (if debate occurred)
         config: Runtime configuration
         
     Returns:
-        FinalDecision with aggregated verdict
+        FinalDecision or CaseFilingFinalDecision depending on mode
     """
     if not opinions:
         return FinalDecision(
@@ -462,13 +695,25 @@ async def aggregate_opinions(
             aggregation_method=strategy
         )
     
-    if strategy == "simple_majority":
-        return await aggregate_simple_majority(opinions, debate_transcript)
-    elif strategy == "weighted_confidence":
-        return await aggregate_weighted_confidence(opinions, debate_transcript)
-    elif strategy == "debate":
-        return await aggregate_after_debate(opinions, debate_transcript, config)
+    # Detect mode based on opinion type
+    first_opinion = opinions[0]
+    is_case_filing_mode = isinstance(first_opinion, CaseFilingGuidance)
+    
+    if is_case_filing_mode:
+        # Case Filing Guidance Mode
+        analyses = [op for op in opinions if isinstance(op, CaseFilingGuidance)]
+        return await aggregate_case_filing_guidance(analyses, config)
     else:
-        # Default to simple majority
-        return await aggregate_simple_majority(opinions, debate_transcript)
+        # Decision Prediction Mode (default)
+        legal_opinions = [op for op in opinions if isinstance(op, LegalOpinion)]
+        
+        if strategy == "simple_majority":
+            return await aggregate_simple_majority(legal_opinions, debate_transcript)
+        elif strategy == "weighted_confidence":
+            return await aggregate_weighted_confidence(legal_opinions, debate_transcript)
+        elif strategy == "debate":
+            return await aggregate_after_debate(legal_opinions, debate_transcript, config)
+        else:
+            # Default to simple majority
+            return await aggregate_simple_majority(legal_opinions, debate_transcript)
 
