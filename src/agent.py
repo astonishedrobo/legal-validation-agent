@@ -13,12 +13,16 @@ from src.states import (
     AgentInputState,
     ClarificationOutput,
     CaseFactsOutput,
-    FinalDecision
+    FinalDecision,
+    CaseFilingFinalDecision,
+    CaseFilingGuidance,
+    LegalOpinion
 )
 from src.prompts import (
     CLARIFICATION_PROMPT,
     CASE_EXTRACTION_PROMPT,
-    FINAL_REPORT_PROMPT
+    FINAL_REPORT_PROMPT,
+    CASE_FILING_REPORT_PROMPT
 )
 from src.configs import LegalAnalysisConfig
 from src.meta_supervisor import meta_supervisor_subgraph
@@ -260,11 +264,9 @@ async def generate_report(
     """
     Generate the final human-readable report.
     
-    Includes:
-    - Final verdict and reasoning
-    - Individual supervisor traces
-    - Debate summary (if occurred)
-    - Consensus strength
+    Handles both:
+    - Decision Prediction Mode (FinalDecision)
+    - Case Filing Guidance Mode (CaseFilingFinalDecision)
     """
     configurable = LegalAnalysisConfig.from_runnable_config(config)
     
@@ -272,35 +274,8 @@ async def generate_report(
     opinions = state.get("individual_opinions", [])
     case_facts = state.get("case_facts", "")
     
-    # Format final decision for prompt
-    if final_decision:
-        decision_text = f"""
-Verdict: {final_decision.final_verdict}
-Consensus Strength: {final_decision.consensus_strength:.1%}
-Debate Occurred: {final_decision.debate_occurred}
-Aggregation Method: {final_decision.aggregation_method}
-
-Majority Reasoning:
-{final_decision.majority_reasoning}
-
-Dissenting Opinion:
-{final_decision.dissenting_opinion or "None - unanimous decision"}
-"""
-    else:
-        decision_text = "No final decision reached."
-    
-    # Format opinions summary
-    opinions_summary = ""
-    for op in opinions:
-        opinions_summary += f"""
-### {op.supervisor_id}
-- Verdict: {op.verdict}
-- Confidence: {op.confidence:.2f}
-- Key Arguments: {', '.join(op.key_arguments[:5])}
-- Cited Sections: {', '.join(op.cited_sections[:5])}
-- Cited Precedents: {', '.join(op.cited_precedents[:5])}
-- Tool Calls: {len(op.tool_traces)}
-"""
+    # Detect mode based on final_decision type
+    is_case_filing_mode = isinstance(final_decision, CaseFilingFinalDecision)
     
     # Configure report model
     report_model_config = {
@@ -313,12 +288,95 @@ Dissenting Opinion:
     
     report_model = configurable_model.with_config(report_model_config)
     
-    # Build report prompt
-    prompt = FINAL_REPORT_PROMPT.format(
-        case_facts=case_facts,
-        final_decision=decision_text,
-        opinions_summary=opinions_summary
-    )
+    if is_case_filing_mode:
+        # Case Filing Guidance Mode
+        if final_decision:
+            # Format sections
+            sections_text = ""
+            for section in final_decision.all_applicable_sections[:10]:
+                sections_text += f"- {section.section_number} ({section.relevance}): {section.applicability_reason[:100]}...\n"
+            
+            # Format gaps
+            gaps_text = ""
+            for gap in final_decision.all_identified_gaps:
+                gaps_text += f"- [{gap.severity.upper()}] {gap.gap_type}: {gap.description}\n  Recommendation: {gap.recommendation}\n"
+            
+            # Format priority actions
+            actions_text = "\n".join([f"{i+1}. {a}" for i, a in enumerate(final_decision.consensus_priority_actions[:10])])
+            
+            aggregated_analysis = f"""
+Case Strength: {final_decision.consensus_strength_rating.upper()}
+Confidence: {final_decision.confidence:.1%}
+
+Summary: {final_decision.synthesized_summary}
+
+APPLICABLE SECTIONS:
+{sections_text or "None identified"}
+
+IDENTIFIED GAPS:
+{gaps_text or "None identified"}
+
+PRIORITY ACTIONS:
+{actions_text or "None"}
+"""
+        else:
+            aggregated_analysis = "No analysis completed."
+        
+        # Format individual analyses
+        analyses_summary = ""
+        for analysis in opinions:
+            if isinstance(analysis, CaseFilingGuidance):
+                analyses_summary += f"""
+### {analysis.supervisor_id}
+- Case Strength: {analysis.case_strength} (conf: {analysis.strength_confidence:.1%})
+- Sections cited: {len(analysis.applicable_sections)}
+- Gaps found: {len(analysis.identified_gaps)}
+- Priority actions: {len(analysis.priority_actions)}
+- Tool calls: {len(analysis.tool_traces)}
+"""
+        
+        prompt = CASE_FILING_REPORT_PROMPT.format(
+            case_facts=case_facts,
+            aggregated_analysis=aggregated_analysis,
+            analyses_summary=analyses_summary or "No individual analyses available."
+        )
+    else:
+        # Decision Prediction Mode (default)
+        if final_decision:
+            decision_text = f"""
+Verdict: {final_decision.final_verdict}
+Consensus Strength: {final_decision.consensus_strength:.1%}
+Debate Occurred: {final_decision.debate_occurred}
+Aggregation Method: {final_decision.aggregation_method}
+
+Majority Reasoning:
+{final_decision.majority_reasoning}
+
+Dissenting Opinion:
+{final_decision.dissenting_opinion or "None - unanimous decision"}
+"""
+        else:
+            decision_text = "No final decision reached."
+        
+        # Format opinions summary
+        opinions_summary = ""
+        for op in opinions:
+            if isinstance(op, LegalOpinion):
+                opinions_summary += f"""
+### {op.supervisor_id}
+- Verdict: {op.verdict}
+- Confidence: {op.confidence:.2f}
+- Key Arguments: {', '.join(op.key_arguments[:5])}
+- Cited Sections: {', '.join(op.cited_sections[:5])}
+- Cited Precedents: {', '.join(op.cited_precedents[:5])}
+- Tool Calls: {len(op.tool_traces)}
+"""
+        
+        prompt = FINAL_REPORT_PROMPT.format(
+            case_facts=case_facts,
+            final_decision=decision_text,
+            opinions_summary=opinions_summary or "No opinions available."
+        )
     
     response = await report_model.ainvoke([HumanMessage(content=prompt)], config=config)
     
