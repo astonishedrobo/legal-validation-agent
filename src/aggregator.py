@@ -98,15 +98,14 @@ def get_vote_distribution(opinions: List[LegalOpinion]) -> dict:
     Count votes for each verdict.
     
     Returns:
-        Dict like {"valid": 2, "invalid": 1, "unclear": 0}
+        Dict like {"appellant": 2, "respondent": 1}
     """
     verdicts = [op.verdict for op in opinions]
     counts = Counter(verdicts)
     
     return {
-        "valid": counts.get("valid", 0),
-        "invalid": counts.get("invalid", 0),
-        "unclear": counts.get("unclear", 0)
+        "appellant": counts.get("appellant", 0),
+        "respondent": counts.get("respondent", 0)
     }
 
 
@@ -119,14 +118,12 @@ def get_majority_verdict(opinions: List[LegalOpinion]) -> Tuple[str, float]:
         
     Returns:
         Tuple of (verdict, consensus_strength)
-        verdict is "uncertain" if no majority or if majority is "unclear"
+        In case of tie, defaults to "respondent" (more conservative)
         
-    Note:
-        Individual opinions use "unclear" but FinalDecision uses "uncertain"
-        This function maps "unclear" -> "uncertain" for compatibility
+    Verdict options: "appellant", "respondent"
     """
     if not opinions:
-        return ("uncertain", 0.0)
+        return ("respondent", 0.0)  # Default to respondent if no opinions
     
     vote_dist = get_vote_distribution(opinions)
     total_votes = len(opinions)
@@ -135,16 +132,12 @@ def get_majority_verdict(opinions: List[LegalOpinion]) -> Tuple[str, float]:
     max_votes = max(vote_dist.values())
     winning_verdicts = [v for v, c in vote_dist.items() if c == max_votes]
     
-    # Check for tie
+    # Check for tie - default to respondent (more conservative)
     if len(winning_verdicts) > 1:
-        return ("uncertain", max_votes / total_votes)
+        return ("respondent", max_votes / total_votes)
     
     winner = winning_verdicts[0]
     consensus_strength = max_votes / total_votes
-    
-    # Map "unclear" from individual opinions to "uncertain" for FinalDecision
-    if winner == "unclear":
-        winner = "uncertain"
     
     return (winner, consensus_strength)
 
@@ -267,29 +260,43 @@ async def aggregate_simple_majority(
     verdict, consensus = get_majority_verdict(opinions)
     vote_dist = get_vote_distribution(opinions)
     
+    # Aggregate appellant and respondent arguments
+    all_appellant_args = []
+    all_respondent_args = []
+    all_gaps = []
+    
+    for op in opinions:
+        all_appellant_args.extend(op.appellant_arguments)
+        all_respondent_args.extend(op.respondent_arguments)
+        all_gaps.extend(op.gaps_in_case)
+    
+    # Deduplicate
+    appellant_case_summary = "\n".join(list(set(all_appellant_args))[:10])
+    respondent_case_summary = "\n".join(list(set(all_respondent_args))[:10])
+    identified_gaps = list(set(all_gaps))[:10]
+    
     # Get majority opinions for reasoning
-    if verdict != "uncertain":
-        majority_opinions = [op for op in opinions if op.verdict == verdict]
-        majority_reasoning = "\n\n".join([
-            f"**{op.supervisor_id}**: {op.reasoning[:500]}..."
-            for op in majority_opinions
+    majority_opinions = [op for op in opinions if op.verdict == verdict]
+    majority_reasoning = "\n\n".join([
+        f"**{op.supervisor_id}**: {op.reasoning[:500]}..."
+        for op in majority_opinions
+    ])
+    
+    dissenting_opinions = [op for op in opinions if op.verdict != verdict]
+    dissenting_summary = None
+    if dissenting_opinions:
+        dissenting_summary = "\n".join([
+            f"{op.supervisor_id} ({op.verdict}): {', '.join(op.key_arguments[:3])}"
+            for op in dissenting_opinions
         ])
-        
-        dissenting_opinions = [op for op in opinions if op.verdict != verdict]
-        dissenting_summary = None
-        if dissenting_opinions:
-            dissenting_summary = "\n".join([
-                f"{op.supervisor_id} ({op.verdict}): {', '.join(op.key_arguments[:3])}"
-                for op in dissenting_opinions
-            ])
-    else:
-        majority_reasoning = "No majority reached. Votes were split."
-        dissenting_summary = f"Vote distribution: {vote_dist}"
     
     return FinalDecision(
         final_verdict=verdict,
         consensus_strength=consensus,
         majority_reasoning=majority_reasoning,
+        appellant_case_summary=appellant_case_summary,
+        respondent_case_summary=respondent_case_summary,
+        identified_gaps=identified_gaps,
         dissenting_opinion=dissenting_summary,
         all_opinions=opinions,
         debate_occurred=len(debate_transcript) > 0,
@@ -308,10 +315,11 @@ async def aggregate_weighted_confidence(
     Sum of confidences per verdict determines winner.
     """
     # Sum confidences by verdict
-    confidence_sums = {"valid": 0.0, "invalid": 0.0, "unclear": 0.0}
+    confidence_sums = {"appellant": 0.0, "respondent": 0.0}
     
     for op in opinions:
-        confidence_sums[op.verdict] += op.confidence
+        if op.verdict in confidence_sums:
+            confidence_sums[op.verdict] += op.confidence
     
     # Find winner
     max_conf = max(confidence_sums.values())
@@ -320,38 +328,50 @@ async def aggregate_weighted_confidence(
     winners = [v for v, c in confidence_sums.items() if c == max_conf]
     
     if len(winners) > 1 or total_conf == 0:
-        verdict = "uncertain"
-        consensus = 0.0
+        # In case of tie, default to respondent (more conservative)
+        verdict = "respondent"
+        consensus = max_conf / total_conf if total_conf > 0 else 0.5
     else:
         verdict = winners[0]
-        # Map "unclear" from individual opinions to "uncertain" for FinalDecision
-        if verdict == "unclear":
-            verdict = "uncertain"
         consensus = max_conf / total_conf if total_conf > 0 else 0.0
     
+    # Aggregate appellant and respondent arguments
+    all_appellant_args = []
+    all_respondent_args = []
+    all_gaps = []
+    
+    for op in opinions:
+        all_appellant_args.extend(op.appellant_arguments)
+        all_respondent_args.extend(op.respondent_arguments)
+        all_gaps.extend(op.gaps_in_case)
+    
+    # Deduplicate
+    appellant_case_summary = "\n".join(list(set(all_appellant_args))[:10])
+    respondent_case_summary = "\n".join(list(set(all_respondent_args))[:10])
+    identified_gaps = list(set(all_gaps))[:10]
+    
     # Get majority reasoning
-    if verdict != "uncertain":
-        majority_opinions = [op for op in opinions if op.verdict == verdict]
-        majority_reasoning = "\n\n".join([
-            f"**{op.supervisor_id}** (confidence: {op.confidence:.2f}): {op.reasoning[:500]}..."
-            for op in majority_opinions
+    majority_opinions = [op for op in opinions if op.verdict == verdict]
+    majority_reasoning = "\n\n".join([
+        f"**{op.supervisor_id}** (confidence: {op.confidence:.2f}): {op.reasoning[:500]}..."
+        for op in majority_opinions
+    ])
+    
+    dissenting_opinions = [op for op in opinions if op.verdict != verdict]
+    dissenting_summary = None
+    if dissenting_opinions:
+        dissenting_summary = "\n".join([
+            f"{op.supervisor_id} ({op.verdict}, conf: {op.confidence:.2f})"
+            for op in dissenting_opinions
         ])
-        
-        dissenting_opinions = [op for op in opinions if op.verdict != verdict]
-        dissenting_summary = None
-        if dissenting_opinions:
-            dissenting_summary = "\n".join([
-                f"{op.supervisor_id} ({op.verdict}, conf: {op.confidence:.2f})"
-                for op in dissenting_opinions
-            ])
-    else:
-        majority_reasoning = f"Weighted scores: {confidence_sums}"
-        dissenting_summary = None
     
     return FinalDecision(
         final_verdict=verdict,
         consensus_strength=consensus,
         majority_reasoning=majority_reasoning,
+        appellant_case_summary=appellant_case_summary,
+        respondent_case_summary=respondent_case_summary,
+        identified_gaps=identified_gaps,
         dissenting_opinion=dissenting_summary,
         all_opinions=opinions,
         debate_occurred=len(debate_transcript) > 0,
@@ -379,9 +399,12 @@ async def aggregate_after_debate(
     # Format opinions for LLM
     opinions_summary = "\n\n".join([
         f"### {op.supervisor_id}\n"
-        f"- Verdict: {op.verdict}\n"
+        f"- Verdict: {op.verdict} (favors {op.verdict})\n"
         f"- Confidence: {op.confidence:.2f}\n"
+        f"- Appellant Arguments: {', '.join(op.appellant_arguments[:3])}\n"
+        f"- Respondent Arguments: {', '.join(op.respondent_arguments[:3])}\n"
         f"- Key Arguments: {', '.join(op.key_arguments)}\n"
+        f"- Gaps Identified: {', '.join(op.gaps_in_case[:3])}\n"
         f"- Reasoning: {op.reasoning[:800]}..."
         for op in opinions
     ])
@@ -402,34 +425,47 @@ async def aggregate_after_debate(
         num_supervisors=len(opinions),
         opinions_summary=opinions_summary,
         strategy="debate",
-        valid_count=vote_dist["valid"],
-        invalid_count=vote_dist["invalid"],
-        unclear_count=vote_dist["unclear"]
+        appellant_count=vote_dist["appellant"],
+        respondent_count=vote_dist["respondent"]
     )
     
     # Get synthesis
     response = await agg_model.ainvoke([HumanMessage(content=prompt)], config=config)
     
+    # Aggregate appellant and respondent arguments
+    all_appellant_args = []
+    all_respondent_args = []
+    all_gaps = []
+    
+    for op in opinions:
+        all_appellant_args.extend(op.appellant_arguments)
+        all_respondent_args.extend(op.respondent_arguments)
+        all_gaps.extend(op.gaps_in_case)
+    
+    # Deduplicate
+    appellant_case_summary = "\n".join(list(set(all_appellant_args))[:10])
+    respondent_case_summary = "\n".join(list(set(all_respondent_args))[:10])
+    identified_gaps = list(set(all_gaps))[:10]
+    
     # Build final decision (using vote counts as base, LLM for reasoning)
-    if verdict != "uncertain":
-        majority_opinions = [op for op in opinions if op.verdict == verdict]
-        dissenting_opinions = [op for op in opinions if op.verdict != verdict]
-        
-        majority_reasoning = response.content
-        dissenting_summary = None
-        if dissenting_opinions:
-            dissenting_summary = "\n".join([
-                f"{op.supervisor_id} ({op.verdict}): {', '.join(op.key_arguments[:2])}"
-                for op in dissenting_opinions
-            ])
-    else:
-        majority_reasoning = response.content
-        dissenting_summary = f"No consensus. Votes: valid={vote_dist['valid']}, invalid={vote_dist['invalid']}, unclear={vote_dist['unclear']}"
+    majority_opinions = [op for op in opinions if op.verdict == verdict]
+    dissenting_opinions = [op for op in opinions if op.verdict != verdict]
+    
+    majority_reasoning = response.content
+    dissenting_summary = None
+    if dissenting_opinions:
+        dissenting_summary = "\n".join([
+            f"{op.supervisor_id} ({op.verdict}): {', '.join(op.key_arguments[:2])}"
+            for op in dissenting_opinions
+        ])
     
     return FinalDecision(
         final_verdict=verdict,
         consensus_strength=consensus,
         majority_reasoning=majority_reasoning,
+        appellant_case_summary=appellant_case_summary,
+        respondent_case_summary=respondent_case_summary,
+        identified_gaps=identified_gaps,
         dissenting_opinion=dissenting_summary,
         all_opinions=opinions,
         debate_occurred=True,
@@ -685,9 +721,12 @@ async def aggregate_opinions(
     """
     if not opinions:
         return FinalDecision(
-            final_verdict="uncertain",
+            final_verdict="respondent",  # Default to respondent if no opinions
             consensus_strength=0.0,
             majority_reasoning="No opinions to aggregate.",
+            appellant_case_summary="",
+            respondent_case_summary="",
+            identified_gaps=[],
             dissenting_opinion=None,
             all_opinions=[],
             debate_occurred=False,

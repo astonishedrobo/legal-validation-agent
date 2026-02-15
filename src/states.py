@@ -52,8 +52,8 @@ class LegalOpinionLLMOutput(BaseModel):
     supervisor_id: str = Field(
         description="Unique identifier for this supervisor (e.g., 'supervisor_1')"
     )
-    verdict: Literal["valid", "invalid", "unclear"] = Field(
-        description="The supervisor's determination: valid, invalid, or unclear"
+    verdict: Literal["appellant", "respondent"] = Field(
+        description="Who has the stronger case: appellant or respondent (must choose one)"
     )
     confidence: float = Field(
         ge=0.0, le=1.0,
@@ -61,6 +61,14 @@ class LegalOpinionLLMOutput(BaseModel):
     )
     reasoning: str = Field(
         description="Full IRAC reasoning supporting the verdict"
+    )
+    appellant_arguments: List[str] = Field(
+        default_factory=list,
+        description="Arguments favoring the appellant's position"
+    )
+    respondent_arguments: List[str] = Field(
+        default_factory=list,
+        description="Arguments favoring the respondent's position"
     )
     cited_sections: List[str] = Field(
         default_factory=list,
@@ -73,6 +81,10 @@ class LegalOpinionLLMOutput(BaseModel):
     key_arguments: List[str] = Field(
         default_factory=list,
         description="Main arguments supporting the verdict"
+    )
+    gaps_in_case: List[str] = Field(
+        default_factory=list,
+        description="Gaps or weaknesses identified in the case (evidence, procedural, etc.)"
     )
     concerns: List[str] = Field(
         default_factory=list,
@@ -89,8 +101,8 @@ class LegalOpinion(BaseModel):
     supervisor_id: str = Field(
         description="Unique identifier for this supervisor (e.g., 'supervisor_1')"
     )
-    verdict: Literal["valid", "invalid", "unclear"] = Field(
-        description="The supervisor's determination: valid, invalid, or unclear"
+    verdict: Literal["appellant", "respondent"] = Field(
+        description="Who has the stronger case: appellant or respondent (must choose one)"
     )
     confidence: float = Field(
         ge=0.0, le=1.0,
@@ -98,6 +110,14 @@ class LegalOpinion(BaseModel):
     )
     reasoning: str = Field(
         description="Full IRAC reasoning supporting the verdict"
+    )
+    appellant_arguments: List[str] = Field(
+        default_factory=list,
+        description="Arguments favoring the appellant's position"
+    )
+    respondent_arguments: List[str] = Field(
+        default_factory=list,
+        description="Arguments favoring the respondent's position"
     )
     cited_sections: List[str] = Field(
         default_factory=list,
@@ -110,6 +130,10 @@ class LegalOpinion(BaseModel):
     key_arguments: List[str] = Field(
         default_factory=list,
         description="Main arguments supporting the verdict"
+    )
+    gaps_in_case: List[str] = Field(
+        default_factory=list,
+        description="Gaps or weaknesses identified in the case (evidence, procedural, etc.)"
     )
     concerns: List[str] = Field(
         default_factory=list,
@@ -128,9 +152,12 @@ class LegalOpinion(BaseModel):
             verdict=llm_output.verdict,
             confidence=llm_output.confidence,
             reasoning=llm_output.reasoning,
+            appellant_arguments=llm_output.appellant_arguments,
+            respondent_arguments=llm_output.respondent_arguments,
             cited_sections=llm_output.cited_sections,
             cited_precedents=llm_output.cited_precedents,
             key_arguments=llm_output.key_arguments,
+            gaps_in_case=llm_output.gaps_in_case,
             concerns=llm_output.concerns,
             tool_traces=tool_traces or []
         )
@@ -153,7 +180,7 @@ class DebateMessage(BaseModel):
         default_factory=list,
         description="Any new evidence cited in this message"
     )
-    revised_verdict: Optional[Literal["valid", "invalid", "unclear"]] = Field(
+    revised_verdict: Optional[Literal["appellant", "respondent"]] = Field(
         default=None,
         description="If supervisor revised their verdict, the new verdict"
     )
@@ -183,8 +210,8 @@ class FinalDecision(BaseModel):
     """
     The final aggregated decision from the council of agents.
     """
-    final_verdict: Literal["valid", "invalid", "uncertain"] = Field(
-        description="The final verdict: valid, invalid, or uncertain (no consensus)"
+    final_verdict: Literal["appellant", "respondent"] = Field(
+        description="Who the council believes has the stronger case: appellant or respondent (must choose one)"
     )
     consensus_strength: float = Field(
         ge=0.0, le=1.0,
@@ -192,6 +219,18 @@ class FinalDecision(BaseModel):
     )
     majority_reasoning: str = Field(
         description="Synthesized reasoning from the majority"
+    )
+    appellant_case_summary: str = Field(
+        default="",
+        description="Summary of arguments supporting the appellant"
+    )
+    respondent_case_summary: str = Field(
+        default="",
+        description="Summary of arguments supporting the respondent"
+    )
+    identified_gaps: List[str] = Field(
+        default_factory=list,
+        description="Gaps and weaknesses identified in the case"
     )
     dissenting_opinion: Optional[str] = Field(
         default=None,
@@ -217,9 +256,8 @@ class FinalDecision(BaseModel):
 
 class VoteDistribution(BaseModel):
     """Vote counts for each verdict."""
-    valid: int = Field(default=0, description="Number of valid votes")
-    invalid: int = Field(default=0, description="Number of invalid votes")
-    unclear: int = Field(default=0, description="Number of unclear votes")
+    appellant: int = Field(default=0, description="Number of votes favoring appellant")
+    respondent: int = Field(default=0, description="Number of votes favoring respondent")
 
 
 # =============================================================================
@@ -552,6 +590,18 @@ class ClarificationOutput(BaseModel):
 
 class CaseFactsOutput(BaseModel):
     """Output from case facts extraction."""
+    appellant: str = Field(
+        description="Name and description of the appellant (the party bringing the case/appeal)"
+    )
+    respondent: str = Field(
+        description="Name and description of the respondent (the party defending/responding)"
+    )
+    appellant_concerns: str = Field(
+        description="What the appellant is complaining about or seeking"
+    )
+    respondent_position: str = Field(
+        description="The respondent's position or defense"
+    )
     case_overview: str = Field(
         description="Brief overview: parties, court, case type"
     )
@@ -559,7 +609,7 @@ class CaseFactsOutput(BaseModel):
         description="Key facts extracted from the case"
     )
     extracted_facts: str = Field(
-        description="Combined overview and facts for agent analysis"
+        description="Combined overview and facts for agent analysis (includes appellant/respondent info)"
     )
 
 

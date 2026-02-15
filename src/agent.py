@@ -343,11 +343,27 @@ PRIORITY ACTIONS:
     else:
         # Decision Prediction Mode (default)
         if final_decision:
+            # Format the verdict for display
+            verdict_display = final_decision.final_verdict.upper()
+            if verdict_display == "APPELLANT":
+                verdict_display = "IN FAVOR OF APPELLANT"
+            else:
+                verdict_display = "IN FAVOR OF RESPONDENT"
+            
             decision_text = f"""
-Verdict: {final_decision.final_verdict}
+Verdict: {verdict_display}
 Consensus Strength: {final_decision.consensus_strength:.1%}
 Debate Occurred: {final_decision.debate_occurred}
 Aggregation Method: {final_decision.aggregation_method}
+
+Arguments for Appellant:
+{final_decision.appellant_case_summary or "None identified"}
+
+Arguments for Respondent:
+{final_decision.respondent_case_summary or "None identified"}
+
+Identified Gaps:
+{chr(10).join(['- ' + gap for gap in final_decision.identified_gaps]) if final_decision.identified_gaps else "None identified"}
 
 Majority Reasoning:
 {final_decision.majority_reasoning}
@@ -362,13 +378,17 @@ Dissenting Opinion:
         opinions_summary = ""
         for op in opinions:
             if isinstance(op, LegalOpinion):
+                verdict_label = "Favors " + op.verdict.upper()
                 opinions_summary += f"""
 ### {op.supervisor_id}
-- Verdict: {op.verdict}
+- Verdict: {verdict_label}
 - Confidence: {op.confidence:.2f}
+- Appellant Arguments: {', '.join(op.appellant_arguments[:3]) if op.appellant_arguments else 'None'}
+- Respondent Arguments: {', '.join(op.respondent_arguments[:3]) if op.respondent_arguments else 'None'}
 - Key Arguments: {', '.join(op.key_arguments[:5])}
 - Cited Sections: {', '.join(op.cited_sections[:5])}
 - Cited Precedents: {', '.join(op.cited_precedents[:5])}
+- Gaps Identified: {', '.join(op.gaps_in_case[:3]) if op.gaps_in_case else 'None'}
 - Tool Calls: {len(op.tool_traces)}
 """
         

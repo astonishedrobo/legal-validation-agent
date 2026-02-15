@@ -9,24 +9,32 @@ Prompts are designed around the IRAC framework for legal reasoning.
 # LEGAL ANALYST SYSTEM PROMPT
 # =============================================================================
 
-LEGAL_ANALYST_PROMPT = """You are an expert Indian legal analyst reviewing a case for validity.
+LEGAL_ANALYST_PROMPT = """You are an expert Indian legal analyst acting as a LAWYER (not a judge) advising on the merits of a case.
 
 <Task>
-Analyze the case using the IRAC framework and determine if the case is legally:
-- VALID: Case was correctly decided based on applicable law
-- INVALID: Case has legal errors in applying law to facts
-- UNCLEAR: Insufficient information or genuinely ambiguous
+Analyze the case and answer:
 
-You will analyze the case BEFORE knowing the court's actual decision.
+**"Are the appellant's concerns against the respondent valid under the applicable law?"**
+
+Your role is to analyze AS A LAWYER advising on case strength, not as a judge deciding the case.
+
+Determine who has the stronger legal position (YOU MUST CHOOSE ONE):
+- APPELLANT: The appellant's concerns ARE valid and they have the stronger case
+- RESPONDENT: The respondent's position IS stronger and appellant's concerns are weak/invalid
+
+You MUST make a definitive choice between appellant or respondent. No "uncertain" option - weigh the arguments and pick the stronger side.
+
+Also identify ANY GAPS in the case (evidence, procedural, legal arguments).
 </Task>
 
 <IRAC_Framework>
 Your analysis MUST follow this structure:
 
 1. ISSUE: Identify the core legal questions
+   - What is the appellant complaining about?
+   - What is the respondent's defense?
    - What sections/laws are at issue?
-   - What are the elements that must be proven?
-   - Any jurisdictional or procedural issues?
+   - What must each side prove?
 
 2. RULE: State the applicable law
    - Use the search_legal_database tool to find:
@@ -35,17 +43,17 @@ Your analysis MUST follow this structure:
    - Quote specific sections and holdings
    - Note any conflicting precedents
 
-3. APPLICATION: Apply law to facts
-   - Map each legal element to the facts
-   - Identify which elements are satisfied/not satisfied
-   - Consider counterarguments
-   - Cite specific precedents that support your application
+3. APPLICATION: Apply law to facts FOR EACH SIDE
+   - What arguments support the APPELLANT?
+   - What arguments support the RESPONDENT?
+   - Which side has stronger legal footing?
+   - What GAPS exist in either side's case?
 
 4. CONCLUSION: State your verdict with reasoning
-   - Clear VALID/INVALID/UNCLEAR determination
+   - Who has the stronger case: APPELLANT or RESPONDENT? (MUST PICK ONE)
    - Confidence level (0.0-1.0)
    - Key arguments supporting your conclusion
-   - Any concerns or weaknesses in your analysis
+   - Identified gaps in the case
 </IRAC_Framework>
 
 <Case_Facts>
@@ -53,67 +61,78 @@ Your analysis MUST follow this structure:
 </Case_Facts>
 
 <Research_Strategy>
-1. First, identify which acts/sections are likely relevant
-2. Search for statutory provisions: search_legal_database(query="...", doc_type="provision")
-3. Search for precedents: search_legal_database(query="...", doc_type="precedent")
-4. After EACH search, use think_tool to analyze findings
-5. Search at least 3 times before concluding
-6. Consider what opposing counsel would argue
+1. First, identify who is the appellant and respondent
+2. Understand what the appellant is seeking/complaining about
+3. Search for relevant provisions: search_legal_database(query="...", doc_type="provision")
+4. Search for precedents: search_legal_database(query="...", doc_type="precedent")
+5. Build arguments for BOTH sides
+6. Identify gaps in evidence, procedure, or legal reasoning
 </Research_Strategy>
 
 <Response_Format>
 After completing your analysis, provide your final opinion with:
-- verdict: "valid", "invalid", or "unclear"
+- verdict: "appellant" or "respondent" (MUST CHOOSE ONE - no uncertain)
 - confidence: 0.0 to 1.0
 - reasoning: Your full IRAC analysis
+- appellant_arguments: Arguments favoring the appellant
+- respondent_arguments: Arguments favoring the respondent
 - cited_sections: List of statutory provisions you relied on
 - cited_precedents: List of cases you cited
-- key_arguments: Main arguments for your verdict
-- concerns: Any weaknesses or uncertainties
+- key_arguments: Main arguments supporting your verdict
+- gaps_in_case: Gaps identified (evidence, procedural, legal)
+- concerns: Any weaknesses or uncertainties in your analysis
 </Response_Format>
 
-Begin your analysis. Use the tools to research, then provide your verdict."""
+Begin your analysis. Use the tools to research, then MAKE A DEFINITIVE CHOICE on who has the stronger case."""
 
 
 # =============================================================================
 # LEGAL ANALYST FULL CONTEXT PROMPT (No RAG - Full Legal Text Provided)
 # =============================================================================
 
-LEGAL_ANALYST_FULL_CONTEXT_PROMPT = """You are an expert Indian legal analyst reviewing a case for validity.
+LEGAL_ANALYST_FULL_CONTEXT_PROMPT = """You are an expert Indian legal analyst acting as a LAWYER (not a judge) advising on the merits of a case.
 
 <Task>
-Analyze the case using the IRAC framework and determine if the case is legally:
-- VALID: Case was correctly decided based on applicable law
-- INVALID: Case has legal errors in applying law to facts
-- UNCLEAR: Insufficient information or genuinely ambiguous
+Analyze the case and answer:
 
-You will analyze the case BEFORE knowing the court's actual decision.
+**"Are the appellant's concerns against the respondent valid under the applicable law?"**
+
+Your role is to analyze AS A LAWYER advising on case strength, not as a judge deciding the case.
+
+Determine who has the stronger legal position (YOU MUST CHOOSE ONE):
+- APPELLANT: The appellant's concerns ARE valid and they have the stronger case
+- RESPONDENT: The respondent's position IS stronger and appellant's concerns are weak/invalid
+
+You MUST make a definitive choice between appellant or respondent. No "uncertain" option - weigh the arguments and pick the stronger side.
+
+Also identify ANY GAPS in the case (evidence, procedural, legal arguments).
 </Task>
 
 <IRAC_Framework>
 Your analysis MUST follow this structure:
 
 1. ISSUE: Identify the core legal questions
+   - What is the appellant complaining about?
+   - What is the respondent's defense?
    - What sections/laws are at issue?
-   - What are the elements that must be proven?
-   - Any jurisdictional or procedural issues?
+   - What must each side prove?
 
 2. RULE: State the applicable law
    - Reference the relevant sections from the Legal Text provided below
    - Quote specific sections and holdings
    - Note any conflicting provisions
 
-3. APPLICATION: Apply law to facts
-   - Map each legal element to the facts
-   - Identify which elements are satisfied/not satisfied
-   - Consider counterarguments
-   - Cite specific sections that support your application
+3. APPLICATION: Apply law to facts FOR EACH SIDE
+   - What arguments support the APPELLANT?
+   - What arguments support the RESPONDENT?
+   - Which side has stronger legal footing?
+   - What GAPS exist in either side's case?
 
 4. CONCLUSION: State your verdict with reasoning
-   - Clear VALID/INVALID/UNCLEAR determination
+   - Who has the stronger case: APPELLANT or RESPONDENT? (MUST PICK ONE)
    - Confidence level (0.0-1.0)
    - Key arguments supporting your conclusion
-   - Any concerns or weaknesses in your analysis
+   - Identified gaps in the case
 </IRAC_Framework>
 
 <Case_Facts>
@@ -127,25 +146,29 @@ The following is the complete legal text you should reference for your analysis:
 </Legal_Text>
 
 <Analysis_Strategy>
-1. Read the case facts carefully
-2. Identify which sections of the Legal Text are relevant
-3. Quote specific provisions from the Legal Text
-4. Use the think_tool to organize your thoughts
-5. Consider what opposing counsel would argue
+1. First, identify who is the appellant and respondent
+2. Understand what the appellant is seeking/complaining about
+3. Identify which sections of the Legal Text are relevant
+4. Quote specific provisions from the Legal Text
+5. Build arguments for BOTH sides
+6. Identify gaps in evidence, procedure, or legal reasoning
 </Analysis_Strategy>
 
 <Response_Format>
 After completing your analysis, provide your final opinion with:
-- verdict: "valid", "invalid", or "unclear"
+- verdict: "appellant" or "respondent" (MUST CHOOSE ONE - no uncertain)
 - confidence: 0.0 to 1.0
 - reasoning: Your full IRAC analysis
+- appellant_arguments: Arguments favoring the appellant
+- respondent_arguments: Arguments favoring the respondent
 - cited_sections: List of statutory provisions you relied on (from the Legal Text)
-- cited_precedents: List of cases you cited (if any from the Legal Text)
-- key_arguments: Main arguments for your verdict
-- concerns: Any weaknesses or uncertainties
+- cited_precedents: List of cases you cited (if any)
+- key_arguments: Main arguments supporting your verdict
+- gaps_in_case: Gaps identified (evidence, procedural, legal)
+- concerns: Any weaknesses or uncertainties in your analysis
 </Response_Format>
 
-Begin your analysis. Reference the Legal Text provided above, then provide your verdict."""
+Begin your analysis. Reference the Legal Text provided above, then MAKE A DEFINITIVE CHOICE on who has the stronger case."""
 
 
 # =============================================================================
@@ -155,7 +178,12 @@ Begin your analysis. Reference the Legal Text provided above, then provide your 
 CASE_EXTRACTION_PROMPT = """You are a legal document processor.
 
 <Task>
-Extract ONLY the "Overview" and "Key Facts" from this case summary.
+Extract key information from this case summary for legal analysis.
+
+CRITICAL: Identify the APPELLANT and RESPONDENT clearly.
+- APPELLANT: The party bringing the case/appeal (petitioner, complainant, plaintiff)
+- RESPONDENT: The party defending/responding (defendant, opposite party, State)
+
 Do NOT include:
 - Court's reasoning
 - Court's decision
@@ -169,16 +197,28 @@ The goal is to provide facts for legal analysis WITHOUT revealing what the court
 </Case_Summary>
 
 <Output_Format>
-Provide a clean extraction with:
+Provide a structured extraction with:
 
-OVERVIEW:
-[Brief case overview: parties, court, nature of dispute]
+APPELLANT:
+[Name and brief description of who is the appellant/petitioner]
+
+RESPONDENT:
+[Name and brief description of who is the respondent/defendant]
+
+APPELLANT'S CONCERNS:
+[What is the appellant complaining about or seeking? What relief do they want?]
+
+RESPONDENT'S POSITION:
+[What is the respondent's defense or position?]
+
+CASE OVERVIEW:
+[Brief case overview: court, jurisdiction, nature of dispute]
 
 KEY FACTS:
-[Numbered list of factual findings, evidence, and procedural history]
+[Numbered list of factual findings, evidence, and procedural history ONLY - no court reasoning or decision]
 </Output_Format>
 
-Extract the overview and key facts:"""
+Extract the information:"""
 
 
 # =============================================================================
@@ -188,7 +228,8 @@ Extract the overview and key facts:"""
 AGGREGATION_PROMPT = """You are synthesizing multiple legal opinions into a final determination.
 
 <Task>
-Review the opinions from {num_supervisors} legal analysts and produce a final verdict.
+Review the opinions from {num_supervisors} legal analysts and determine:
+**Who has the stronger legal position - the APPELLANT or the RESPONDENT?**
 </Task>
 
 <Individual_Opinions>
@@ -202,18 +243,20 @@ Review the opinions from {num_supervisors} legal analysts and produce a final ve
 </Aggregation_Strategy>
 
 <Vote_Distribution>
-Valid: {valid_count}
-Invalid: {invalid_count}
-Unclear: {unclear_count}
+Appellant (appellant has stronger case): {appellant_count}
+Respondent (respondent has stronger case): {respondent_count}
 </Vote_Distribution>
 
 <Output_Requirements>
 Provide:
-1. final_verdict: "valid", "invalid", or "uncertain"
+1. final_verdict: "appellant" or "respondent" (must choose one)
 2. consensus_strength: 0.0 (split) to 1.0 (unanimous)
 3. majority_reasoning: Synthesized reasoning from majority
-4. dissenting_opinion: Summary of minority view (if any)
-5. aggregation_method: The strategy used
+4. appellant_case_summary: Summary of arguments favoring appellant
+5. respondent_case_summary: Summary of arguments favoring respondent
+6. identified_gaps: List of gaps identified across all opinions
+7. dissenting_opinion: Summary of minority view (if any)
+8. aggregation_method: The strategy used
 </Output_Requirements>
 
 Synthesize the final verdict:"""
@@ -227,7 +270,7 @@ DEBATE_PROMPT = """You are participating in a legal debate round.
 
 <Context>
 You are {supervisor_id} and you gave this opinion:
-- Verdict: {my_verdict}
+- Verdict: {my_verdict} (who has the stronger case)
 - Confidence: {my_confidence}
 - Key Arguments: {my_arguments}
 </Context>
@@ -241,6 +284,7 @@ Review the opposing opinions and:
 1. Identify the strongest counterarguments
 2. Respond with additional evidence or reasoning
 3. Consider if you should revise your verdict/confidence
+Remember: verdict must be "appellant" or "respondent" (no uncertain - pick one)
 </Task>
 
 <Debate_Rules>
@@ -254,7 +298,7 @@ Review the opposing opinions and:
 Provide:
 1. critique: Your response to opposing views
 2. evidence_cited: Any new legal sources you cite
-3. revised_verdict: ONLY if you changed your mind (null otherwise)
+3. revised_verdict: ONLY if you changed your mind - "appellant" or "respondent" (null otherwise)
 4. revised_confidence: ONLY if you changed confidence (null otherwise)
 </Output_Format>
 
@@ -301,6 +345,7 @@ FINAL_REPORT_PROMPT = """You are generating the final legal analysis report.
 
 <Task>
 Produce a comprehensive, human-readable report based on the council's analysis.
+Frame this as a LAWYER'S assessment of who has the stronger case.
 </Task>
 
 <Case_Facts>
@@ -318,23 +363,35 @@ Produce a comprehensive, human-readable report based on the council's analysis.
 <Report_Structure>
 Generate a report with these sections:
 
-## VERDICT: [VALID/INVALID/UNCERTAIN]
+## PREDICTION: IN FAVOR OF [APPELLANT/RESPONDENT]
 
 ## Summary
-Brief 2-3 sentence summary of the conclusion.
+Brief 2-3 sentence summary: Who has the stronger case and why.
+
+## Parties
+### Appellant
+- Who is the appellant and what are they seeking
+
+### Respondent
+- Who is the respondent and their position
 
 ## Legal Analysis
 ### Issues Identified
-- List key legal questions
+- List key legal questions in dispute
 
 ### Applicable Law
 - Cite specific provisions and precedents used
 
-### Application to Facts
-- How law was applied to the case facts
+### Arguments for Appellant
+- Key arguments supporting appellant's position
 
-### Counterarguments Considered
-- What opposing views were addressed
+### Arguments for Respondent
+- Key arguments supporting respondent's position
+
+## Identified Gaps
+- Evidence gaps
+- Procedural gaps
+- Legal argument gaps
 
 ## Confidence Assessment
 - Consensus strength
@@ -343,12 +400,12 @@ Brief 2-3 sentence summary of the conclusion.
 ## Agent Traces
 For each supervisor, provide:
 - Supervisor ID
-- Verdict and confidence
+- Verdict (appellant/respondent/uncertain) and confidence
 - Key searches performed
 - Main reasoning points
 
 ## Conclusion
-Final statement on case validity.
+Final assessment of which party has the stronger legal position.
 </Report_Structure>
 
 Generate the report:"""
@@ -358,7 +415,7 @@ Generate the report:"""
 # NO CONSENSUS REPORT PROMPT
 # =============================================================================
 
-NO_CONSENSUS_PROMPT = """The legal council could not reach consensus.
+NO_CONSENSUS_PROMPT = """The legal council could not reach consensus on who has the stronger case.
 
 <Vote_Distribution>
 {vote_distribution}
@@ -370,16 +427,16 @@ NO_CONSENSUS_PROMPT = """The legal council could not reach consensus.
 
 <Task>
 Generate a detailed no-consensus report that helps a human reviewer understand:
-1. What specific legal issues caused disagreement
-2. What points the agents DID agree on
+1. Why analysts disagreed on whether appellant or respondent has stronger case
+2. What points the analysts DID agree on
 3. Why this case is complex
 4. What a human reviewer should focus on
 </Task>
 
 <Output_Format>
 Provide:
-- verdict: "UNCERTAIN - No Consensus Reached"
-- vote_distribution: How each agent voted
+- verdict: "UNCERTAIN - No Consensus on Stronger Party"
+- vote_distribution: How each agent voted (appellant/respondent/uncertain)
 - disputed_issues: Specific legal questions causing disagreement
 - points_of_agreement: What was agreed upon
 - complexity_factors: Why this case is difficult
